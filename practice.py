@@ -22,7 +22,7 @@ all_indices = [(i, j, k, l, m)
 print(f"생성된 인덱스 튜플의 총 개수: {len(all_indices)}개")
 
 # x는 딕셔너리 key : 각 인덱스(i, j, k, l, m) 튜플, value : 결정변수 객체
-x = model.continuous_var_dict(all_indices, name='x',lb = 0)
+x = model.integer_var_dict(all_indices, name='x',lb = 0)
 #환자 수가 정수여서 함수를 integer_var_dict로 바꿔도 될 것 같습니다.
 #lb : 비음수 조건 추가했습니다.
 print(type(all_indices))
@@ -41,20 +41,58 @@ a = [x[i,j,1,l,m]
     ]
 #a라는 리스트에 k=1일 고정한 다른 모든 종류의 결정변수를 담겠다.
 
-I_risk = {}
-J_risk = {}
-K_risk = {}
-L_risk = {}
-M_risk = {}
+#위험도에 넣은 값은 모두 예시 숫자입니다.
+#진료과
+I_risk = {
+    1: 10,  # 외과
+    2: 5,   # 내과
+    3: 5,   # 산부인과
+    4: 3,   # 소아청소년과
+    5: 4,   # 이비인후과
+}
+#중환자/일반환자
+J_risk = {
+    1: 5,  # 중환자
+    2: 1,  # 일반환자
+}
+#성별
+K_risk = {
+    1: 1,  # 남
+    2: 1,  # 여
+}
+#연령별
+L_risk = {
+    1: 1,  # 유아
+    2: 1,  # 청소년
+    3: 3,  # 청년
+    4: 4,  # 중년
+    5: 5,  # 노년
+}
+#시간대
+M_risk = {
+    1: 5,  # day
+    2: 3,  # eve
+    3: 5,  # night
+}
+'''
+#환자 유형별 위험도 T_ijklm
+'''
+T = {}
+for (i, j, k, l, m) in all_indices:
+    T[(i, j, k, l, m)] = (
+        I_risk[i] * J_risk[j] * K_risk[k] * L_risk[l] * M_risk[m]
+    )
 
-#의사 제약조건
 
-#외과의사 제약조건
-doctor_surgeon = [x[1,j,k,l,m]
-                  for j in J
-                  for k in K
-                  for l in L
-                  for m in M]
+'''
+<간호 제약조건>
+'''
+
+'''
+<의사 제약조건>
+1. 외과/2.내과/3.산부인과/4.소아청소년과/5.이비인후과
+'''
+
 #1. 외과 (i = 1)
 doctor_number_surgeon = 10        # 외과 의사 수 (예시)
 doctor_work_time = 8              # 의사 근무시간 (예시)
@@ -74,13 +112,7 @@ model.add_constraint(
 
 )
 
-
 # 2. 내과 (i = 2)
-doctor_internal = [x[2,j,k,l,m]
-                  for j in J
-                  for k in K
-                  for l in L
-                  for m in M]
 doctor_number_internal = 12           # 내과 의사 수 (예시)
 visit_time_per_patient_internal = 0.4 # 내과 환자 1명당 진료시간(예시)
 
@@ -141,13 +173,13 @@ model.add_constraint(
     ctname="doctor_cap_ent"
 )
 
-#병상제약코드
 '''
+<병상 제약>
 중환자실 = 중환자만 배정 (j=1)
 여자 일반 병실 - 일반환자 여성 (j=2, k=2)
 남자 일반 병실 - 일반환자 남성 (j=2, k=1)
 '''
-# 병상 제약 설정
+
 # 병상 수 (예시 숫자)
 icu_beds = 20 #중환자실 침상 수
 female_beds = 40 #여자 일반 병실 침상 수
@@ -197,20 +229,25 @@ model.add_constraint(
     ctname="bed_cap_male_general"
 )
 
-
-# 최대 환자 수 제약 (수요 상한: x <= D)
-# D[i,j,k,l,m] : 내원 희망 환자 수
-# -> CSV 파일에서 읽기 (D_data.csv, 헤더: i,j,k,l,m,D)
-
-D = {idx: 0 for idx in all_indices}   #딕셔너리
 '''
+<최대 환자 수 제약 (x <= D)>
+# D[i,j,k,l,m] : 내원 희망 환자 수
+D = 수요
+'''
+
+# -> CSV 파일에서 읽는 형식이 좋을 것 같습니다. (D_data.csv, 헤더: i,j,k,l,m,D)
+D = {idx: 0 for idx in all_indices}   #딕셔너리
+
+'''
+ex) 1,1,1,1,1,0
 기본값 0으로 초기화
 csv에 없는 조합이 있을 수도 있어서,
-초기에 모든 조합의 D값을 0으로 채워넣는 코드입니다.
+초기에 모든 조합의 D(수요)값을 0으로 채워넣는 코드입니다.
 '''
 
 with open("D_data.csv", newline='', encoding="utf-8") as f:
     reader = csv.DictReader(f)#csv헤더를 자동으로 key로 사용해서 dict로 반환
+    #ex) {"i":"1", "j":"1", "k":"1", "l":"1", "m":"1", "D":"24"}
     for row in reader:
         i = int(row["i"])
         j = int(row["j"])
@@ -218,7 +255,7 @@ with open("D_data.csv", newline='', encoding="utf-8") as f:
         l = int(row["l"])
         m = int(row["m"])
         d_val = float(row["D"])
-        key = (i, j, k, l, m) 
+        key = (i, j, k, l, m) #튜플로 유형 묶기(1,1,1,1,1)
         if key in D:
             D[key] = d_val # D에 값 업데이트
         # csv에 있지만 all_indices에 없는 조합이면 무시
@@ -228,28 +265,39 @@ max_patient_cts = model.add_constraints(
     (
         x[i, j, k, l, m] <= D[(i, j, k, l, m)],
         f"max_pat_{i}_{j}_{k}_{l}_{m}"
+        '''
+        조합별로 고유한 제약 이름을 자동으로 만들어주는 문자열
+        위반된 제약이 무엇인지 확인 가능
+        '''
     )
     for (i, j, k, l, m) in all_indices
 )
+
 '''
-조합별로 고유한 제약 이름을 자동으로 만들어주는 문자열
-위반된 제약이 무엇인지 확인 가능
+목적함수: 못 받은 환자의 위험도 최소화
+minimize Σ T[idx] * (D[idx] - x[idx])
 '''
 
-# 7. 목적함수 설정 (예시)
-#    → 전체 수용 환자 수 최대화
-
-model.maximize(
-    model.sum(x[i, j, k, l, m] for (i, j, k, l, m) in all_indices)
+model.minimize(
+    model.sum(T[idx] * (D[idx] - x[idx]) for idx in all_indices)
 )
 
-# 8. 모델 풀기
-
 solution = model.solve(log_output=True)
-#모델이 최대로 받아들인 환자 총합
+
 if solution:
-    print("Optimal objective value (총 수용 환자 수):", solution.objective_value)
+    print("Optimal objective value:", solution.objective_value)
 else:
     print("해를 찾지 못했습니다.")
+    
+#각 조합별로 병원이 실제로 받은 환자 수 출력(확인용 코드)
+for idx in all_indices:
+    print(idx, x[idx].solution_value)
 
-   
+'''
+#x 값이 영이 아닌 것만 출력하는 버전의 코드
+
+for idx in all_indices:
+    val = x[idx].solution_value
+    if val > 0:
+        print(idx, val)
+'''
